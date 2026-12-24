@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Админ LEND_FOOD · Наличие</title>
+<style>
+  :root{--red:#d62b1f;--black:#0c0c0c;--yellow:#ffce2e;--ink:#111;--ink-dim:#888;--line:#2a2a2a}
+  *{box-sizing:border-box;margin:0}
+  body{background:var(--black);color:#fff;font-family:-apple-system,Segoe UI,Roboto,sans-serif;padding:24px;line-height:1.5}
+  .wrap{max-width:900px;margin:0 auto}
+  header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:20px}
+  header h1{font-size:22px;font-weight:900;color:var(--yellow)}
+  header .sub{color:var(--ink-dim);font-size:13px;margin-top:2px}
+  .card{background:#151515;border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:16px}
+  .card h2{font-size:17px;font-weight:800;margin-bottom:6px;display:flex;align-items:center;gap:10px}
+  .card h2 .ic{width:30px;height:30px;border-radius:8px;background:rgba(214,43,31,.15);display:grid;place-items:center;font-size:16px}
+  .card .cnt{color:var(--ink-dim);font-size:13px;margin-bottom:12px}
+  .row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid #1f1f1f}
+  .row .name{font-size:14px;font-weight:600}
+  .row .price{color:var(--ink-dim);font-size:12px;margin-top:1px}
+  .switch{position:relative;width:50px;height:28px;flex-shrink:0;cursor:pointer}
+  .switch input{opacity:0;width:0;height:0}
+  .slider{position:absolute;inset:0;background:#333;border-radius:28px;transition:.2s}
+  .slider:before{content:"";position:absolute;height:22px;width:22px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s}
+  .switch input:checked+.slider{background:var(--red)}
+  .switch input:checked+.slider:before{transform:translateX(22px);background:var(--yellow)}
+  .status{font-size:12px;font-weight:700;padding:4px 10px;border-radius:20px}
+  .status.on{background:rgba(76,175,80,.15);color:#7fd386}
+  .status.off{background:rgba(214,43,31,.15);color:#ff8a80}
+  .toolbar{position:sticky;top:0;background:var(--black);padding:10px 0 14px;display:flex;gap:10px;align-items:center;z-index:5}
+  .btn{display:inline-flex;align-items:center;gap:8px;border:none;border-radius:10px;padding:12px 20px;font-weight:800;font-size:14px;cursor:pointer;text-decoration:none}
+  .btn-primary{background:var(--yellow);color:var(--ink)}
+  .btn-ghost{background:transparent;color:#fff;border:1px solid var(--line)}
+  .btn-tgz{background:var(--red);color:#fff}
+  .msg{font-size:13px;padding:4px 12px;border-radius:8px}
+  .msg.ok{background:rgba(76,175,80,.15);color:#7fd386}
+  .msg.err{background:rgba(214,43,31,.15);color:#ff8a80}
+  .lock{max-width:420px;margin:60px auto;background:#151515;border:1px solid var(--line);border-radius:14px;padding:28px;text-align:center}
+  .lock input{width:100%;padding:14px;border-radius:10px;border:1px solid var(--line);background:#0d0d0d;color:#fff;font-size:15px;text-align:center;margin-bottom:14px}
+  .lock .hint{color:var(--ink-dim);font-size:12px;margin-top:12px}
+  footer{color:var(--ink-dim);font-size:12px;text-align:center;margin-top:24px}
+</style>
+</head>
+<body>
+<div class="lock" id="lock">
+  <div style="font-size:26px;margin-bottom:10px">🔐</div>
+  <h2 style="color:var(--yellow);margin-bottom:14px">Панель администратора</h2>
+  <p style="color:var(--ink-dim);font-size:13px;margin-bottom:18px">Введите пароль для изменения наличия товаров</p>
+  <input type="password" id="pin" placeholder="Пароль">
+  <button class="btn btn-primary" style="width:100%" onclick="unlock()">Войти</button>
+  <div class="msg" id="lockMsg"></div>
+</div>
+
+<div class="wrap" id="app" style="display:none">
+  <header>
+    <div>
+      <h1>LEND_FOOD · Администрирование</h1>
+      <div class="sub">Управление наличием: включите/выключите доступные позиции</div>
+    </div>
+    <button class="btn btn-ghost" onclick="logout()">Выйти</button>
+  </header>
+
+  <div class="toolbar" id="toolbar">
+    <button class="btn btn-primary" style="flex:1" onclick="save()">💾 Сохранить изменения</button>
+    <button class="btn btn-tgz" onclick="downloadJson()" title="Скачать availability.json">⬇️ JSON</button>
+    <span class="msg" id="saveMsg"></span>
+  </div>
+
+  <div id="cards"></div>
+  <footer>Статусы сохраняются в файл availability.json рядом с сайтом. Пересоберите основной сайт, чтобы изменения применились.</footer>
+</div>
+
+<script>
+const PSWD = "lend2025"; // ← пароль админа (поменяйте)
+const STORAGE_KEY = "lend_availability";
+
+const MENU = [
+  {id:"blinchiki", name:"Блинчики", emoji:"🥞", items:[
+    {n:"С курицей, грибами и сыром", p:"0,5 кг — 440 ₽"},
+    {n:"С ветчиной и сыром", p:"0,5 кг — 300 ₽"},
+    {n:"С мясом", p:"0,5 кг — 360 ₽"},
+    {n:"С малиной", p:"0,5 кг — 400 ₽"},
+    {n:"С красной смородиной", p:"0,5 кг — 300 ₽"},
+    {n:"С яблоком и корицей", p:"0,5 кг — 300 ₽"}
+  ]},
+  {id:"vareniki", name:"Вареники", emoji:"🥟", items:[
+    {n:"С картофелем и луком", p:"0,5 кг — 200 ₽"},
+    {n:"С картофелем и беконом", p:"0,5 кг — 360 ₽"},
+    {n:"С творогом (солёные)", p:"0,5 кг — 300 ₽"},
+    {n:"С творогом (сладкие)", p:"0,5 кг — 300 ₽"}
+  ]},
+  {id:"pelmeni", name:"Пельмени", emoji:"🥟", items:[
+    {n:"Пельмени классические", p:"0,5 кг — 440 ₽"},
+    {n:"Пельмени «Сочные»", p:"0,5 кг — 440 ₽"},
+    {n:"Пельмени «Эконом»", p:"0,5 кг — 300 ₽"}
+  ]},
+  {id:"manty", name:"Манты", emoji:"🥟", items:[
+    {n:"С мясом и картофелем", p:"0,5 кг — 400 ₽"},
+    {n:"С мясом и тыквой", p:"0,5 кг — 400 ₽"}
+  ]},
+  {id:"hinkali", name:"Хинкали", emoji:"🥟", items:[
+    {n:"Хинкали", p:"0,5 кг — 450 ₽"}
+  ]},
+  {id:"galushki", name:"Галушки", emoji:"🍜", items:[
+    {n:"Галушки чеченские", p:"0,5 кг — 120 ₽"},
+    {n:"Лапша яичная", p:"0,2 кг — 200 ₽"}
+  ]},
+  {id:"kotlety", name:"Котлеты", emoji:"🥩", items:[
+    {n:"Классические", p:"0,5 кг — 570 ₽"},
+    {n:"Пожарские", p:"0,5 кг — 450 ₽"},
+    {n:"«Курица, грибы и сыр»", p:"0,5 кг — 470 ₽"},
+    {n:"Куриные с овощами", p:"0,5 кг — 380 ₽"},
+    {n:"ПП из индейки с брокколи и сыром", p:"0,5 кг — 550 ₽"}
+  ]},
+  {id:"myasnye", name:"Мясные блюда", emoji:"🥩", items:[
+    {n:"Куриный шницель", p:"0,5 кг — 410 ₽"},
+    {n:"Свиные отбивные (жареные)", p:"0,5 кг — 550 ₽"},
+    {n:"Сало закусочное", p:"0,25 кг — 170 ₽"}
+  ]},
+  {id:"golubcy", name:"Голубцы", emoji:"🥬", items:[
+    {n:"Классические", p:"0,5 кг — 350 ₽"},
+    {n:"Свинина-курица", p:"0,5 кг — 270 ₽"}
+  ]},
+  {id:"perec", name:"Перец фаршированный", emoji:"🫑", items:[
+    {n:"Классический", p:"0,5 кг — 350 ₽"},
+    {n:"Свинина-курица", p:"0,5 кг — 300 ₽"}
+  ]},
+  {id:"stozhki", name:"Стожки", emoji:"🥯", items:[
+    {n:"Стожки с помидорами и сырной шапочкой", p:"0,5 кг — 400 ₽"}
+  ]},
+  {id:"tefteli", name:"Тефтели и фрикадельки", emoji:"🍡", items:[
+    {n:"Тефтели", p:"0,5 кг — 570 ₽"},
+    {n:"Фрикадельки куриные", p:"0,5 кг — 470 ₽"}
+  ]},
+  {id:"syrniki", name:"Сырники и запеканки", emoji:"🧀", items:[
+    {n:"Сырники", p:"0,5 кг — 300 ₽"},
+    {n:"Сырники жареные", p:"0,5 кг — 360 ₽"},
+    {n:"Сырники жареные с сухофруктами", p:"0,5 кг — 380 ₽"},
+    {n:"Запеканка творожная классическая", p:"0,5 кг — 250 ₽ (горячая 300 ₽)"},
+    {n:"Запеканка творожная с изюмом", p:"0,5 кг — 300 ₽ (горячая 350 ₽)"}
+  ]},
+  {id:"kashi", name:"Каши", emoji:"🥣", items:[
+    {n:"Горох", p:"0,5 л — 350 ₽"},
+    {n:"Гречка", p:"0,5 л — 330 ₽"},
+    {n:"Рис", p:"0,5 л — 330 ₽"},
+    {n:"Перловка", p:"0,5 л — 270 ₽"},
+    {n:"Фасоль", p:"0,5 л — 270 ₽"},
+    {n:"Капуста с мясом", p:"0,5 л — 330 ₽"}
+  ]},
+  {id:"tushenka", name:"Тушёнка", emoji:"🥫", items:[
+    {n:"Тушёнка говядина", p:"0,5 л — 700 ₽"},
+    {n:"Тушёнка свинина", p:"0,5 л — 650 ₽"},
+    {n:"Тунец консервированный", p:"0,5 л — 750 ₽"}
+  ]}
+];
+
+let state = {};
+
+function buildKeys(cat, item){ return cat.name + '::' + item.n; }
+
+function loadState(){
+  try{
+    const raw = localStorage.getItem(STORAGE_KEY);
+    state = raw ? JSON.parse(raw) : {};
+  }catch(e){ state = {}; }
+}
+
+function render(){
+  const cards = document.getElementById('cards');
+  cards.innerHTML = '';
+  MENU.forEach(cat=>{
+    const card = document.createElement('div');
+    card.className = 'card';
+    let off = 0;
+    cat.items.forEach(it=>{ const k=buildKeys(cat,it); if(state[k]===false) off++; });
+    const rows = cat.items.map(it=>{
+      const k = buildKeys(cat,it);
+      const on = state[k] !== false;
+      if(!on) off++;
+      return `<div class="row">
+        <div><div class="name">${it.n}</div><div class="price">${it.p}</div></div>
+        <div style="display:flex;align-items:center;gap:10px">
+          <span class="status ${on?'on':'off'}">${on?'В наличии':'Нет'}</span>
+          <label class="switch"><input type="checkbox" ${on?'checked':''} data-k="${k}" onchange="toggle(this)"><span class="slider"></span></label>
+        </div></div>`;
+    }).join('');
+    card.innerHTML = `<h2><span class="ic">${cat.emoji}</span>${cat.name}<span class="cnt">• ${cat.items.length} поз.</span></h2>
+      <div class="cnt" style="margin-top:-2px">Недоступно: ${off} из ${cat.items.length}</div>${rows}`;
+    cards.appendChild(card);
+  });
+}
+
+function toggle(el){
+  const k = el.dataset.k;
+  state[k] = el.checked ? undefined : false;
+  if(el.checked === false) el.checked = false; else el.checked = true;
+}
+
+function save(){
+  try{
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    const off = Object.values(state).filter(v=>v===false).length;
+    showMsg(off>0?`Сохранено. Выключено позиций: ${off}`:'Сохранено. Все позиции в наличии.','ok');
+  }catch(e){ showMsg('Ошибка сохранения','err'); }
+}
+
+function downloadJson(){
+  const data = {updated: new Date().toISOString(), items: state};
+  const blob = new Blob([JSON.stringify(data,null,2)], {type:'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'availability.json';
+  a.click();
+  URL.revokeObjectURL(a.href);
+  showMsg('Файл availability.json скачан','ok');
+}
+
+function showMsg(t,cls){ const m=document.getElementById('saveMsg'); m.textContent=t; m.className='msg '+cls; setTimeout(()=>m.textContent='',3000); }
+
+function unlock(){
+  const v = document.getElementById('pin').value;
+  const m = document.getElementById('lockMsg');
+  if(v===PSWD){
+    document.getElementById('lock').style.display='none';
+    document.getElementById('app').style.display='block';
+    m.textContent='';
+  } else { m.textContent='Неверный пароль'; m.className='msg err'; }
+}
+
+function logout(){
+  document.getElementById('lock').style.display='block';
+  document.getElementById('app').style.display='none';
+  document.getElementById('pin').value='';
+}
+
+loadState();
+render();
+</script>
+</body>
+</html>
